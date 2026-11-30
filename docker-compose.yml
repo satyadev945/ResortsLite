@@ -1,0 +1,28 @@
+services:
+  mono-jav-mqqsl-db-3:
+    image: mono-jav-mqqsl-db-3:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      APP_PORT: "8080"
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-prod}"
+      SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:?set SPRING_DATASOURCE_URL}"
+      DB_USERNAME: "${DB_USERNAME:-admin}"
+      DB_PASSWORD: "${DB_PASSWORD:?set DB_PASSWORD}"
+      REDIS_HOST: "${REDIS_HOST:?set REDIS_HOST}"
+      REDIS_PORT: "${REDIS_PORT:-6379}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+      REDIS_SSL: "${REDIS_SSL:-false}"
+      PAYMENT_API_URL: "${PAYMENT_API_URL:-http://payment-svc.internal:9090/payments/charge}"
+      REPORT_PATH: "/app/reports/"
+      BACKUP_PATH: "/app/backups/"
+    volumes:
+      - reports-data:/app/reports
+      - backups-data:/app/backups
+
+volumes:
+  reports-data:
+  backups-data:
