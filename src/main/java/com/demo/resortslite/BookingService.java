@@ -20,7 +20,7 @@ public class BookingService {
     // in git history. AWS Secrets Manager or Parameter Store must be used instead.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
     private static final String DB_USER = "admin";                         // sec-cred-001
-    private static final String DB_PASS = "Resort$Pass#2019!";             // sec-cred-001
+    private static final String DB_PASS = System.getenv("DB_PASS");          // sec-cred-001
 
     // VIOLATION cr-java-0021 [Cloud Compatibility / Mandatory]: Hardcoded infrastructure
     // hostname. Cloud IP addresses and service endpoints change on restart, redeployment,
@@ -29,15 +29,24 @@ public class BookingService {
 
     public Map<String, Object> createBooking(String guestName, String roomType,
                                               String checkIn, String checkOut) {
-        String bookingId = "BK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        // PostgreSQL UUID type: java.util.UUID round-trips natively via the PostgreSQL JDBC driver
+        UUID bookingUuid = UUID.randomUUID();
+        String bookingId = "BK-" + bookingUuid.toString().substring(0, 8).toUpperCase();
 
         // VIOLATION [Security Health / Critical]: SQL query built by string concatenation.
         // An attacker can pass guestName = "'; DROP TABLE bookings; --" to destroy data.
         // Use parameterised queries (JdbcTemplate with '?') to prevent SQL injection.
-        String sql = "INSERT INTO bookings (id, guest, room, checkin, checkout) VALUES ('" // sql-inject-001
-                + bookingId + "', '" + guestName + "', '" + roomType               // sql-inject-001
-                + "', '" + checkIn + "', '" + checkOut + "')";                     // sql-inject-001
-        jdbcTemplate.execute(sql);
+        // booking_uuid is a PostgreSQL UUID column (formerly UNIQUEIDENTIFIER); bound as java.util.UUID.
+        String sql = "INSERT INTO bookings (id, booking_uuid, guest, room, checkin, checkout) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
+        jdbcTemplate.update(sql, ps -> {
+            ps.setString(1, bookingId);
+            ps.setObject(2, bookingUuid);
+            ps.setString(3, guestName);
+            ps.setString(4, roomType);
+            ps.setString(5, checkIn);
+            ps.setString(6, checkOut);
+        });
 
         // VIOLATION [Security Health / High]: MD5 is a broken hash algorithm (RFC 6151).
         // Do not use MD5 for any security-related hashing. Use SHA-256 or bcrypt.
@@ -88,6 +97,15 @@ public class BookingService {
         return String.format("%.2f", total);
     }
 
+    // PostgreSQL UUID (replaces SQL Server UNIQUEIDENTIFIER): bind java.util.UUID directly
+    // via setObject; read back with getObject(col, UUID.class).
+    public UUID findBookingUuid(String bookingId) {
+        return jdbcTemplate.query(
+                "SELECT booking_uuid FROM bookings WHERE id = ?",
+                ps -> ps.setString(1, bookingId),
+                rs -> rs.next() ? rs.getObject("booking_uuid", UUID.class) : null);
+    }
+
     public boolean isRoomAvailable(String roomType) {
         // VIOLATION [Code Sustainability / Medium]: Duplicated validation logic.
         // Same room type validation is repeated here and in calculateRoomPrice.
@@ -106,7 +124,8 @@ public class BookingService {
     private String md5Hash(String input) { // sec-weak-hash-001
         try {
             MessageDigest md = MessageDigest.getInstance("MD5"); // sec-weak-hash-001
-            byte[] hash = md.digest(input.getBytes());
+            // byte[] maps to PostgreSQL BYTEA (JDBC Types.BINARY); getBytes()/setBytes() work as-is
+            byte[] hash = md.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (byte b : hash) { sb.append(String.format("%02x", b)); }
             return sb.toString();
