@@ -2,11 +2,17 @@ package com.demo.resortslite;
 
 import org.springframework.stereotype.Service;
 
-import java.io.File;
-import java.io.FileWriter;
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.blob.BlobContainerClient;
+import com.azure.storage.blob.BlobServiceClientBuilder;
+
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -20,12 +26,40 @@ public class ReportService {
 
     // VIOLATION czr-java-001 [Software Portability / Mandatory]: Windows-style absolute path
     // will fail on any Linux-based container or cloud host. Hard dependency on OS path structure.
-    private static final String BACKUP_PATH = "C:\\ResortBackups\\nightly\\"; // czr-java-001
+    // Now the blob name prefix for nightly backups in Azure Blob Storage (no host path).
+    private static final String BACKUP_PATH = "nightly/"; // czr-java-001
 
     // VIOLATION [Software Portability / High]: Fixed server port hardcoded in application logic.
     // Container orchestration (ECS / EKS) dynamically assigns ports. Hardcoded ports prevent
     // dynamic port binding required for modern container deployment and service discovery.
-    private static final int SERVER_PORT = 8080; // czr-port-001
+    // The application's own listen port: PORT, with the old port as the default (same as server.port).
+    private static final int SERVER_PORT = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080")); // czr-port-001
+
+    // Azure Blob Storage client, built lazily on first use (never at class load).
+    private BlobContainerClient containerClient;
+
+    private synchronized BlobContainerClient reportContainer() throws IOException {
+        if (containerClient == null) {
+            String endpoint = System.getenv("AZURE_STORAGE_ENDPOINT");
+            String container = System.getenv("AZURE_STORAGE_CONTAINER");
+            if (endpoint == null || endpoint.trim().isEmpty()) {
+                throw new IOException("AZURE_STORAGE_ENDPOINT is not set");
+            }
+            if (container == null || container.trim().isEmpty()) {
+                throw new IOException("AZURE_STORAGE_CONTAINER is not set");
+            }
+            try {
+                containerClient = new BlobServiceClientBuilder()
+                        .endpoint(endpoint)
+                        .credential(new DefaultAzureCredentialBuilder().build())
+                        .buildClient()
+                        .getBlobContainerClient(container);
+            } catch (IllegalArgumentException e) {
+                throw new IOException("Invalid Azure Blob Storage configuration: " + e.getMessage(), e);
+            }
+        }
+        return containerClient;
+    }
 
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
@@ -34,22 +68,20 @@ public class ReportService {
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
-            if (!reportDir.exists()) {
-                reportDir.mkdirs();
-            }
+            StringBuilder csv = new StringBuilder();
+            csv.append("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
+            csv.append("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
+            csv.append("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
+            byte[] data = csv.toString().getBytes(StandardCharsets.UTF_8);
 
-            FileWriter writer = new FileWriter(fullPath);
-            writer.write("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
-            writer.write("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
-            writer.write("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
-            writer.close();
+            reportContainer().getBlobClient(fileName)
+                    .upload(new ByteArrayInputStream(data), data.length, true);
 
             result.put("status", "generated");
             result.put("path", fullPath);
             result.put("serverPort", SERVER_PORT); // czr-port-001
 
-        } catch (IOException e) {
+        } catch (IOException | AzureException e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
         }
@@ -67,7 +99,8 @@ public class ReportService {
     }
 
     public Map<String, Object> getSystemInfo() { // doc-missing-001
-        String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date());
+        String timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                .withZone(ZoneOffset.UTC).format(Instant.now());
         Map<String, Object> info = new HashMap<>();
         info.put("reportPath", REPORT_BASE_PATH);  // czr-java-001
         info.put("backupPath", BACKUP_PATH);        // czr-java-001

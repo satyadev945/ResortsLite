@@ -1,5 +1,10 @@
 package com.demo.resortslite;
 
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.security.keyvault.secrets.SecretClient;
+import com.azure.security.keyvault.secrets.SecretClientBuilder;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -19,8 +24,11 @@ public class BookingService {
     // If this repo is pushed to GitHub (even private), credentials are permanently exposed
     // in git history. AWS Secrets Manager or Parameter Store must be used instead.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
-    private static final String DB_USER = "admin";                         // sec-cred-001
-    private static final String DB_PASS = "Resort$Pass#2019!";             // sec-cred-001
+    // Database credentials are no longer in the source: the user is the datasource's configured
+    // user and the password is read lazily from Azure Key Vault (KEY_VAULT_URL, DB_PASSWORD_SECRET).
+    @Value("${spring.datasource.username:}")
+    private String dbUser;                                                 // sec-cred-001
+    private SecretClient secretClient;                                     // sec-cred-001
 
     // VIOLATION cr-java-0021 [Cloud Compatibility / Mandatory]: Hardcoded infrastructure
     // hostname. Cloud IP addresses and service endpoints change on restart, redeployment,
@@ -101,6 +109,31 @@ public class BookingService {
 
     public String generateReport(String month) {
         return "Report generation triggered for: " + month + " via " + PAYMENT_API;
+    }
+
+    /**
+     * Reads the database password from Azure Key Vault on first use. Returns null when
+     * KEY_VAULT_URL or DB_PASSWORD_SECRET is unset or Key Vault cannot be reached, so
+     * nothing new escapes to the callers.
+     */
+    private synchronized String readDbPassword() {
+        try {
+            String vaultUrl = System.getenv("KEY_VAULT_URL");
+            String secretName = System.getenv("DB_PASSWORD_SECRET");
+            if (vaultUrl == null || vaultUrl.trim().isEmpty()
+                    || secretName == null || secretName.trim().isEmpty()) {
+                return null;
+            }
+            if (secretClient == null) {
+                secretClient = new SecretClientBuilder()
+                        .vaultUrl(vaultUrl)
+                        .credential(new DefaultAzureCredentialBuilder().build())
+                        .buildClient();
+            }
+            return secretClient.getSecret(secretName).getValue();
+        } catch (AzureException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private String md5Hash(String input) { // sec-weak-hash-001
