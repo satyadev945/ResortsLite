@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+// PostgreSQL: UUID columns use the native UUID type (java.util.UUID via the PostgreSQL JDBC driver);
+// binary data uses BYTEA (Types.BINARY / getBytes()/setBytes()); no #temp tables, use CREATE TEMPORARY TABLE or CTEs.
 
 import java.security.MessageDigest;
 import java.util.HashMap;

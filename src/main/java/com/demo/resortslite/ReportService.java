@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+// PostgreSQL: binary report content is stored in BYTEA columns (getBytes()/setBytes()), not SQL Server IMAGE.
 
 @Service
 public class ReportService {
