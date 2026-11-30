@@ -1,0 +1,30 @@
+services:
+  mono-jav-mqqsl-db-1:
+    image: mono-jav-mqqsl-db-1:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${APP_PORT:-8080}:${APP_PORT:-8080}"
+    environment:
+      APP_PORT: "${APP_PORT:-8080}"
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-prod}"
+      SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:?set SPRING_DATASOURCE_URL}"
+      DB_USERNAME: "${DB_USERNAME:?set DB_USERNAME}"
+      DB_PASSWORD: "${DB_PASSWORD:?set DB_PASSWORD}"
+      REDIS_HOST: "${REDIS_HOST:?set REDIS_HOST}"
+      REDIS_PORT: "${REDIS_PORT:-6380}"
+      REDIS_SSL: "${REDIS_SSL:-true}"
+      REDIS_ACCESS_KEY: "${REDIS_ACCESS_KEY:?set REDIS_ACCESS_KEY}"
+      PAYMENT_API_URL: "${PAYMENT_API_URL:-}"
+      REPORT_BASE_PATH: "/app/reports/"
+      BACKUP_PATH: "/app/backups/"
+      JAVA_OPTS: "${JAVA_OPTS:--Xmx512m -Xms256m -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0}"
+    volumes:
+      - reports-data:/app/reports
+      - backups-data:/app/backups
+    restart: unless-stopped
+
+volumes:
+  reports-data:
+  backups-data:
