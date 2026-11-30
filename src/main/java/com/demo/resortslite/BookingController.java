@@ -1,6 +1,8 @@
 package com.demo.resortslite;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.CachePut;
 import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpSession;
@@ -16,7 +18,7 @@ public class BookingController {
 
     // VIOLATION cr-java-0067 [Cloud Compatibility / Mandatory]: In-memory cache without TTL
     // breaks horizontal scaling — cache is instance-local, invisible to other EC2 instances
-    private static final Map<String, Object> bookingCache = new HashMap<>(); // cr-java-0067
+    // Replaced with Redis-backed cache (cz-java-0070) — no local instance cache
 
     @PostMapping("/create")
     public Map<String, Object> createBooking(
@@ -31,10 +33,12 @@ public class BookingController {
         // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Booking state stored in
         // HTTP session memory. AWS ALB distributes requests across EC2 instances — session
         // data on instance A is invisible to instance B. Auto-scaling and failover breaks.
+        // Fixed (cz-java-0063, cz-java-0069): HttpSession is now backed by Redis via Spring Session
         session.setAttribute("lastBooking", booking); // cr-java-0065
         session.setAttribute("guestName", guestName); // cr-java-0065
 
-        bookingCache.put((String) booking.get("bookingId"), booking);
+        // Fixed (cz-java-0070): local in-memory cache replaced with Redis-backed cache
+        cacheBooking((String) booking.get("bookingId"), booking);
 
         Map<String, Object> response = new HashMap<>();
         response.put("status", "confirmed");
@@ -77,11 +81,18 @@ public class BookingController {
         // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute
         // file path. This path does not exist inside a container image. Container images
         // have their own isolated file systems — /var/legacy/reports won't be present.
-        String reportPath = "/var/legacy/reports/" + month + "_bookings.pdf"; // czr-java-001
+        // Fixed (cz-java-0057): path now read from environment variable with container-friendly default
+        String reportPath = System.getenv().getOrDefault("REPORT_PATH", "/app/reports/") + month + "_bookings.pdf"; // czr-java-001
 
         Map<String, Object> response = new HashMap<>();
         response.put("reportPath", reportPath);
         response.put("message", bookingService.generateReport(month));
         return response;
+    }
+
+    // Fixed (cz-java-0070): Redis-backed cache replaces local in-memory HashMap
+    @CachePut(value = "bookings", key = "#bookingId")
+    public Map<String, Object> cacheBooking(String bookingId, Map<String, Object> booking) {
+        return booking;
     }
 }

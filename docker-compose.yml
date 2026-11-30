@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  resorts-lite:
+    image: resorts-lite:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - APP_PORT=8080
+      - SPRING_PROFILES_ACTIVE=prod
+      - DB_URL=${DB_URL:jdbc:sqlserver://localhost:1433;databaseName=ResortsDB;encrypt=false;trustServerCertificate=true}
+      - DB_USER=${DB_USER:?set DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
+      - REDIS_HOST=${REDIS_HOST:redis}
+      - REDIS_PORT=${REDIS_PORT:6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:}
+      - REDIS_SSL=${REDIS_SSL:false}
+      - PAYMENT_API=${PAYMENT_API:https://payment-svc.default.svc.cluster.local/payments/charge}
+      - PAYMENT_ENDPOINT=${PAYMENT_ENDPOINT:https://payment-svc.default.svc.cluster.local/payments/charge}
+      - INVENTORY_ENDPOINT=${INVENTORY_ENDPOINT:https://inventory-svc.default.svc.cluster.local/rooms}
+      - NOTIFICATION_ENDPOINT=${NOTIFICATION_ENDPOINT:https://notify-svc.default.svc.cluster.local/send}
+      - REPORT_PATH=${REPORT_PATH:/app/reports}
+      - BACKUP_PATH=${BACKUP_PATH:/app/backups}
+      - JAVA_OPTS=-Xmx512m -Xms256m -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0
+    volumes:
+      - resorts-lite-data:/app/reports
+      - resorts-lite-data:/app/backups
+      - resorts-lite-data:/app/logs
+
+volumes:
+  resorts-lite-data:

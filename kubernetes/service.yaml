@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: resorts-lite-service
+  namespace: resorts-lite
+  labels:
+    app: resorts-lite
+spec:
+  type: ClusterIP
+  selector:
+    app: resorts-lite
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080

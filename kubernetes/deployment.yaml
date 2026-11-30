@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resorts-lite
+  namespace: resorts-lite
+  labels:
+    app: resorts-lite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: resorts-lite
+  template:
+    metadata:
+      labels:
+        app: resorts-lite
+    spec:
+      containers:
+        - name: resorts-lite
+          image: "{{IMAGE_URI}}"
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: APP_PORT
+              value: "8080"
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod"
+            - name: DB_URL
+              value: "{{DB_URL}}"
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: resorts-lite-secrets
+                  key: db-user
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: resorts-lite-secrets
+                  key: db-password
+            - name: REDIS_HOST
+              value: "{{REDIS_HOST}}"
+            - name: REDIS_PORT
+              value: "{{REDIS_PORT}}"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: resorts-lite-secrets
+                  key: redis-password
+            - name: REDIS_SSL
+              value: "{{REDIS_SSL}}"
+            - name: PAYMENT_API
+              value: "{{PAYMENT_API}}"
+            - name: PAYMENT_ENDPOINT
+              value: "{{PAYMENT_ENDPOINT}}"
+            - name: INVENTORY_ENDPOINT
+              value: "{{INVENTORY_ENDPOINT}}"
+            - name: NOTIFICATION_ENDPOINT
+              value: "{{NOTIFICATION_ENDPOINT}}"
+            - name: REPORT_PATH
+              value: "{{REPORT_PATH}}"
+            - name: BACKUP_PATH
+              value: "{{BACKUP_PATH}}"
+            - name: JAVA_OPTS
+              value: "-Xmx512m -Xms256m -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
