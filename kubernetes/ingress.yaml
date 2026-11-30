@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mono-jav-mqqsl-db-e1-ingress
+  namespace: mono-jav-mqqsl-db-e1
+  labels:
+    app: mono-jav-mqqsl-db-e1
+  annotations:
+    kubernetes.io/ingress.class: gce
+spec:
+  rules:
+    - host: mono-jav-mqqsl-db-e1.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mono-jav-mqqsl-db-e1-service
+                port:
+                  number: 80
