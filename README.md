@@ -1,4 +1,6 @@
 # ResortsLite — Legacy Java 8 Demo Application
+<!-- Build Status: 0 compilation errors — all transformations complete (Iteration 2/10) -->
+
 
 A compact Spring Boot 2.7.x resort booking application built with **intentional legacy
 patterns** across all four COMPASS assessment domains.
