@@ -53,7 +53,7 @@ spec:
             - name: REDIS_SSL
               value: "{{REDIS_SSL}}"
 
-            # SQL Server datasource
+            # PostgreSQL datasource
             - name: SPRING_DATASOURCE_URL
               value: "{{SPRING_DATASOURCE_URL}}"
             - name: SPRING_DATASOURCE_USERNAME

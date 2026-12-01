@@ -21,7 +21,7 @@ public class BookingService {
     // in git history. AWS Secrets Manager or Parameter Store must be used instead.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
     private static final String DB_USER = "admin";                         // sec-cred-001
-    private static final String DB_PASS = "Resort$Pass#2019!";             // sec-cred-001
+    private static final String DB_PASS = "Resort$Pass_2019!";           // sec-cred-001
 
     // cz-java-0062 FIX: Replaced hardcoded IP address (10.0.1.45) with Kubernetes Service DNS
     // name injected via environment variable PAYMENT_API_URL. The value is externalised into a
@@ -32,7 +32,10 @@ public class BookingService {
 
     public Map<String, Object> createBooking(String guestName, String roomType,
                                               String checkIn, String checkOut) {
-        String bookingId = "BK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        // java.util.UUID maps to PostgreSQL UUID (was SQL Server UNIQUEIDENTIFIER); the PostgreSQL
+        // JDBC driver round-trips it via setObject(..)/getObject(.., UUID.class)
+        UUID bookingUuid = UUID.randomUUID();
+        String bookingId = "BK-" + bookingUuid.toString().substring(0, 8).toUpperCase();
 
         // VIOLATION [Security Health / Critical]: SQL query built by string concatenation.
         // An attacker can pass guestName = "'; DROP TABLE bookings; --" to destroy data.
@@ -48,6 +51,7 @@ public class BookingService {
 
         Map<String, Object> booking = new HashMap<>();
         booking.put("bookingId", bookingId);
+        booking.put("bookingUuid", bookingUuid);
         booking.put("guestName", guestName);
         booking.put("roomType", roomType);
         booking.put("checkIn", checkIn);
@@ -106,9 +110,17 @@ public class BookingService {
         return "Report generation triggered for: " + month + " via " + paymentApi;
     }
 
+    // PostgreSQL UUID column values come back from the JDBC driver as java.util.UUID
+    // (previously SQL Server UNIQUEIDENTIFIER, often read as String).
+    static UUID toUuid(Object value) {
+        if (value == null) { return null; }
+        return (value instanceof UUID) ? (UUID) value : UUID.fromString(value.toString());
+    }
+
     private String md5Hash(String input) { // sec-weak-hash-001
         try {
             MessageDigest md = MessageDigest.getInstance("MD5"); // sec-weak-hash-001
+            // byte[] maps to PostgreSQL BYTEA (was VARBINARY); getBytes()/setBytes() work unchanged
             byte[] hash = md.digest(input.getBytes());
             StringBuilder sb = new StringBuilder();
             for (byte b : hash) { sb.append(String.format("%02x", b)); }

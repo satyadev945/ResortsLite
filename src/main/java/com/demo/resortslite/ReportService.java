@@ -14,6 +14,7 @@ import java.util.Map;
 @Service
 public class ReportService {
 
+    // Binary report content is stored as PostgreSQL BYTEA (was SQL Server IMAGE); use byte[] with getBytes()/setBytes().
     // cz-java-0057: Replaced hardcoded absolute path "/var/legacy/reports/" with
     // environment-variable-backed @Value. Set REPORT_BASE_PATH env var in EKS ConfigMap/Pod spec.
     @Value("${app.report.base-path:${REPORT_BASE_PATH:/var/legacy/reports}}")
