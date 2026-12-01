@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
+import java.util.UUID; // PostgreSQL UUID column type (replaces UNIQUEIDENTIFIER); bind via setObject(java.util.UUID)
 
 @Service
 public class BookingService {
@@ -21,6 +21,7 @@ public class BookingService {
     // Key Vault property source (azure.keyvault.secret.*). The Key Vault URI is
     // configured in application.properties and credentials are resolved at runtime
     // using DefaultAzureCredential (Managed Identity in Azure, env vars locally).
+    // PostgreSQL: no SQL Server '#temp' tables are used; use CREATE TEMPORARY TABLE or CTEs (WITH) if needed.
     // DB_HOST is kept as an environment-variable-backed value for infrastructure config.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
 
@@ -31,6 +32,7 @@ public class BookingService {
 
     // cr-java-0069 FIX: DB_PASS injected from Azure Key Vault secret "db-password".
     // Secret is resolved via Spring Cloud Azure Key Vault property source at startup.
+    // PostgreSQL UUID type is used for identifier columns (java.util.UUID round-trips via the pgjdbc driver).
     @Value("${azure.keyvault.secret.db-password:${DB_PASSWORD:}}")
     private String dbPass;
 
@@ -104,6 +106,7 @@ public class BookingService {
         // VIOLATION [Code Sustainability / Medium]: Duplicated validation logic.
         // Same room type validation is repeated here and in calculateRoomPrice.
         // Should be extracted to a shared RoomType enum or validator.
+        // PostgreSQL: binary columns use BYTEA (byte[] via getBytes()/setBytes(); Types.BINARY, not VARBINARY).
         if (!roomType.equals("STANDARD") && !roomType.equals("DELUXE") // dup-logic-001
                 && !roomType.equals("SUITE") && !roomType.equals("VILLA")) { // dup-logic-001
             return false;

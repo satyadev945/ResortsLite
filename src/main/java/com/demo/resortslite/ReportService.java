@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+// PostgreSQL: binary content is stored as BYTEA and accessed via getBytes()/setBytes() (no SQL Server IMAGE type).
 import java.util.HashMap;
 import java.util.Map;
 
