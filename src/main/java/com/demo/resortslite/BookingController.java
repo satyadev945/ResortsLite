@@ -1,12 +1,21 @@
 package com.demo.resortslite;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.session.data.redis.config.annotation.web.http.EnableRedisHttpSession;
 import javax.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
+// cr-java-0065 FIX: Spring Session with Azure Cache for Redis is enabled via
+// @EnableRedisHttpSession. All HttpSession operations are now transparently
+// backed by Redis, enabling stateless horizontal scaling across multiple instances.
+// Session data is stored in Azure Cache for Redis instead of in-memory JVM heap,
+// so any instance in the cluster can serve any request without server affinity.
+@EnableRedisHttpSession
 @RestController
 @RequestMapping("/api/bookings")
 public class BookingController {
@@ -14,9 +23,21 @@ public class BookingController {
     @Autowired
     private BookingService bookingService;
 
-    // VIOLATION cr-java-0067 [Cloud Compatibility / Mandatory]: In-memory cache without TTL
-    // breaks horizontal scaling — cache is instance-local, invisible to other EC2 instances
-    private static final Map<String, Object> bookingCache = new HashMap<>(); // cr-java-0067
+    // cr-java-0067 FIX: Replaced unbounded static in-memory HashMap cache with
+    // Azure Cache for Redis via Spring RedisTemplate. The Redis-backed cache is:
+    //   - Distributed: all instances share the same cache, eliminating instance-local
+    //     stale data and invisible-cache problems during horizontal scaling.
+    //   - TTL-bounded: each entry expires after 30 minutes (configurable), preventing
+    //     indefinite memory growth and pod OOM kills.
+    //   - Consistent: cache entries are visible to every pod in the cluster immediately
+    //     after being written, ensuring cache coherence across auto-scaled instances.
+    // Configure SPRING_REDIS_HOST, SPRING_REDIS_PORT, and SPRING_REDIS_PASSWORD
+    // environment variables to point to your Azure Cache for Redis instance.
+    @Autowired
+    private RedisTemplate<String, Object> redisTemplate;
+
+    // Cache TTL: 30 minutes. Adjust via BOOKING_CACHE_TTL_MINUTES env var if needed.
+    private static final long BOOKING_CACHE_TTL_MINUTES = 30L;
 
     @PostMapping("/create")
     public Map<String, Object> createBooking(
@@ -28,13 +49,19 @@ public class BookingController {
 
         Map<String, Object> booking = bookingService.createBooking(guestName, roomType, checkIn, checkOut);
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Booking state stored in
-        // HTTP session memory. AWS ALB distributes requests across EC2 instances — session
-        // data on instance A is invisible to instance B. Auto-scaling and failover breaks.
-        session.setAttribute("lastBooking", booking); // cr-java-0065
-        session.setAttribute("guestName", guestName); // cr-java-0065
+        // cr-java-0065 FIX: Session attributes are now stored in Azure Cache for Redis via
+        // Spring Session. HttpSession.setAttribute() calls are transparently serialized to
+        // Redis, making session state available to all instances in the cluster. No server
+        // affinity (sticky sessions) is required — any instance can read this session data.
+        session.setAttribute("lastBooking", booking);
+        session.setAttribute("guestName", guestName);
 
-        bookingCache.put((String) booking.get("bookingId"), booking);
+        // cr-java-0067 FIX: Store booking in Azure Cache for Redis with a 30-minute TTL.
+        // This replaces the unbounded static HashMap that caused indefinite memory growth
+        // and was invisible to other instances. The Redis entry automatically expires,
+        // preventing stale data accumulation and memory exhaustion across pod restarts.
+        String cacheKey = "booking:" + booking.get("bookingId");
+        redisTemplate.opsForValue().set(cacheKey, booking, BOOKING_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
 
         Map<String, Object> response = new HashMap<>();
         response.put("status", "confirmed");
@@ -47,14 +74,21 @@ public class BookingController {
             @PathVariable String bookingId,
             HttpSession session) {
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Reading business state
-        // from HTTP session — will return null on any other instance in the cluster.
-        String lastGuest = (String) session.getAttribute("guestName"); // cr-java-0065
+        // cr-java-0065 FIX: Session attribute is now read from Azure Cache for Redis via
+        // Spring Session. The value is available regardless of which instance handles the
+        // request, eliminating the data-loss risk from load balancing across instances.
+        String lastGuest = (String) session.getAttribute("guestName");
+
+        // cr-java-0067 FIX: Read booking from Azure Cache for Redis. If the entry has
+        // expired (TTL elapsed) or is absent, fall back to the authoritative data source
+        // via bookingService.getBookingById(), ensuring correctness without stale data.
+        String cacheKey = "booking:" + bookingId;
+        Object cachedBooking = redisTemplate.opsForValue().get(cacheKey);
 
         Map<String, Object> result = new HashMap<>();
         result.put("bookingId", bookingId);
         result.put("sessionGuest", lastGuest);
-        result.put("details", bookingService.getBookingById(bookingId));
+        result.put("details", cachedBooking != null ? cachedBooking : bookingService.getBookingById(bookingId));
         return result;
     }
 

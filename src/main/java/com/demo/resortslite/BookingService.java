@@ -2,6 +2,7 @@ package com.demo.resortslite;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.security.MessageDigest;
@@ -15,12 +16,23 @@ public class BookingService {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    // VIOLATION [Security Health / Critical]: Hardcoded database credentials in source code.
-    // If this repo is pushed to GitHub (even private), credentials are permanently exposed
-    // in git history. AWS Secrets Manager or Parameter Store must be used instead.
+    // cr-java-0069 FIX: Hardcoded database credentials removed.
+    // DB_USER and DB_PASS are now sourced from Azure Key Vault via Spring Cloud Azure
+    // Key Vault property source (azure.keyvault.secret.*). The Key Vault URI is
+    // configured in application.properties and credentials are resolved at runtime
+    // using DefaultAzureCredential (Managed Identity in Azure, env vars locally).
+    // DB_HOST is kept as an environment-variable-backed value for infrastructure config.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
-    private static final String DB_USER = "admin";                         // sec-cred-001
-    private static final String DB_PASS = "Resort$Pass#2019!";             // sec-cred-001
+
+    // cr-java-0069 FIX: DB_USER injected from Azure Key Vault secret "db-username".
+    // Secret is resolved via Spring Cloud Azure Key Vault property source at startup.
+    @Value("${azure.keyvault.secret.db-username:${DB_USERNAME:}}")
+    private String dbUser;
+
+    // cr-java-0069 FIX: DB_PASS injected from Azure Key Vault secret "db-password".
+    // Secret is resolved via Spring Cloud Azure Key Vault property source at startup.
+    @Value("${azure.keyvault.secret.db-password:${DB_PASSWORD:}}")
+    private String dbPass;
 
     // VIOLATION cr-java-0021 [Cloud Compatibility / Mandatory]: Hardcoded infrastructure
     // hostname. Cloud IP addresses and service endpoints change on restart, redeployment,

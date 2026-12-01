@@ -19,7 +19,22 @@
 
     <properties>
         <java.version>1.8</java.version>
+        <!-- cr-java-0069 FIX: Spring Cloud Azure BOM version for Key Vault integration -->
+        <spring-cloud-azure.version>4.14.0</spring-cloud-azure.version>
     </properties>
+
+    <!-- cr-java-0069 FIX: Import Spring Cloud Azure BOM for consistent dependency management -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.azure.spring</groupId>
+                <artifactId>spring-cloud-azure-dependencies</artifactId>
+                <version>${spring-cloud-azure.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -56,6 +71,47 @@
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        <!-- Azure Blob Storage SDK for cloud-native file storage (replaces local file paths) -->
+        <dependency>
+            <groupId>com.azure</groupId>
+            <artifactId>azure-storage-blob</artifactId>
+            <version>12.25.1</version>
+        </dependency>
+        <!-- cr-java-0069 FIX: Spring Cloud Azure Key Vault starter for secure secret management.
+             Integrates Azure Key Vault as a Spring property source using DefaultAzureCredential.
+             Secrets stored in Key Vault (e.g., "db-username", "db-password") are automatically
+             resolved as Spring properties at application startup without hardcoding credentials. -->
+        <dependency>
+            <groupId>com.azure.spring</groupId>
+            <artifactId>spring-cloud-azure-starter-keyvault-secrets</artifactId>
+        </dependency>
+        <!-- cr-java-0065 FIX: Spring Session with Redis for Azure Cache for Redis.
+             Replaces in-memory HTTP session storage with a distributed Redis-backed store.
+             All HttpSession operations in BookingController are transparently serialized
+             to Azure Cache for Redis, enabling stateless horizontal scaling — any instance
+             in the cluster can serve any request without sticky-session (server affinity)
+             requirements. Configure SPRING_REDIS_HOST, SPRING_REDIS_PORT, and
+             SPRING_REDIS_PASSWORD environment variables to point to your Azure Cache for
+             Redis instance. -->
+        <dependency>
+            <groupId>org.springframework.session</groupId>
+            <artifactId>spring-session-data-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <!-- cr-java-0111 FIX: Azure Service Bus SDK for distributed, timezone-agnostic
+             scheduled message delivery. Replaces java.util.Timer / server-local scheduling
+             with Azure Service Bus Scheduled Messages so that time-sensitive operations
+             are cloud-native and work correctly across multi-region / multi-instance
+             deployments. Configure AZURE_SERVICEBUS_CONNECTION_STRING and
+             AZURE_SERVICEBUS_QUEUE_NAME environment variables. -->
+        <dependency>
+            <groupId>com.azure</groupId>
+            <artifactId>azure-messaging-servicebus</artifactId>
+            <version>7.15.1</version>
         </dependency>
     </dependencies>
 
