@@ -1,0 +1,63 @@
+version: "3.8"
+
+services:
+  resortslite:
+    image: resortslite:latest
+    container_name: resortslite-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      # Spring profile
+      SPRING_PROFILES_ACTIVE: docker
+
+      # JVM options
+      JAVA_OPTS: "-Xms256m -Xmx512m -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+
+      # Database connection (provide via .env or environment)
+      SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:-jdbc:sqlserver://localhost:1433;databaseName=ResortsDB;encrypt=false;trustServerCertificate=true}"
+      SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:-admin}"
+      SPRING_DATASOURCE_PASSWORD: "${SPRING_DATASOURCE_PASSWORD:-changeme}"
+
+      # Redis / ElastiCache connection
+      REDIS_HOST: "${REDIS_HOST:-localhost}"
+      REDIS_PORT: "${REDIS_PORT:-6379}"
+
+      # Internal service endpoints
+      PAYMENT_API_URL: "${PAYMENT_API_URL:-http://payment-service:9090/payments/charge}"
+      APP_PAYMENT_ENDPOINT: "${APP_PAYMENT_ENDPOINT:-http://payment-service:9090/charge}"
+      APP_INVENTORY_ENDPOINT: "${APP_INVENTORY_ENDPOINT:-http://inventory-service:8081/rooms}"
+      APP_NOTIFICATION_ENDPOINT: "${APP_NOTIFICATION_ENDPOINT:-http://notification-service:7070/send}"
+
+      # File paths (override via environment)
+      REPORT_BASE_PATH: "${REPORT_BASE_PATH:-/tmp/reports/}"
+      BACKUP_PATH: "${BACKUP_PATH:-/tmp/backups/}"
+
+      # Timezone
+      TZ: UTC
+
+    volumes:
+      - reports-data:/tmp/reports
+      - backups-data:/tmp/backups
+
+    networks:
+      - app-network
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  reports-data:
+  backups-data:
+
+networks:
+  app-network:
+    driver: bridge
