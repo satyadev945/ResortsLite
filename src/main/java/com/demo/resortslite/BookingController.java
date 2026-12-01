@@ -1,12 +1,18 @@
 package com.demo.resortslite;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.session.data.redis.config.annotation.web.http.EnableRedisHttpSession;
 import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.Map;
 
+// cz-java-0063: Enable Spring Session backed by Amazon ElastiCache (Redis) so that
+// HTTP sessions are stored externally and survive container restarts / horizontal scaling.
+@EnableRedisHttpSession
 @RestController
 @RequestMapping("/api/bookings")
 public class BookingController {
@@ -14,9 +20,17 @@ public class BookingController {
     @Autowired
     private BookingService bookingService;
 
-    // VIOLATION cr-java-0067 [Cloud Compatibility / Mandatory]: In-memory cache without TTL
-    // breaks horizontal scaling — cache is instance-local, invisible to other EC2 instances
-    private static final Map<String, Object> bookingCache = new HashMap<>(); // cr-java-0067
+    @Value("${app.report.base-path:#{systemEnvironment['REPORT_BASE_PATH'] ?: '/tmp/reports/'}}")
+    private String reportBasePath;
+
+    // cz-java-0070: Replaced local in-process HashMap cache with Amazon ElastiCache (Redis)
+    // via RedisTemplate. Connection details (REDIS_HOST, REDIS_PORT) are injected through
+    // Kubernetes ConfigMaps / Secrets so the cache is shared across all EKS pod replicas,
+    // enabling correct horizontal scaling without stale or missing cache entries per instance.
+    @Autowired
+    private RedisTemplate<String, Object> redisTemplate;
+
+    private static final String BOOKING_CACHE_PREFIX = "bookingCache:";
 
     @PostMapping("/create")
     public Map<String, Object> createBooking(
@@ -28,13 +42,15 @@ public class BookingController {
 
         Map<String, Object> booking = bookingService.createBooking(guestName, roomType, checkIn, checkOut);
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Booking state stored in
-        // HTTP session memory. AWS ALB distributes requests across EC2 instances — session
-        // data on instance A is invisible to instance B. Auto-scaling and failover breaks.
-        session.setAttribute("lastBooking", booking); // cr-java-0065
-        session.setAttribute("guestName", guestName); // cr-java-0065
+        // cz-java-0063: Session is now backed by Amazon ElastiCache (Redis) via Spring Session.
+        // HttpSession.setAttribute calls are preserved but session data is stored in Redis,
+        // making it visible across all container instances in the EKS cluster.
+        session.setAttribute("lastBooking", booking);
+        session.setAttribute("guestName", guestName);
 
-        bookingCache.put((String) booking.get("bookingId"), booking);
+        // cz-java-0070: Store booking in Amazon ElastiCache (Redis) instead of local HashMap.
+        // This ensures all EKS pod replicas share the same cache state.
+        redisTemplate.opsForHash().put(BOOKING_CACHE_PREFIX + booking.get("bookingId"), "data", booking);
 
         Map<String, Object> response = new HashMap<>();
         response.put("status", "confirmed");
@@ -47,9 +63,9 @@ public class BookingController {
             @PathVariable String bookingId,
             HttpSession session) {
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Reading business state
-        // from HTTP session — will return null on any other instance in the cluster.
-        String lastGuest = (String) session.getAttribute("guestName"); // cr-java-0065
+        // cz-java-0063: Session read is now served from Amazon ElastiCache (Redis) via
+        // Spring Session — consistent across all EKS pod replicas.
+        String lastGuest = (String) session.getAttribute("guestName");
 
         Map<String, Object> result = new HashMap<>();
         result.put("bookingId", bookingId);
@@ -77,7 +93,7 @@ public class BookingController {
         // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute
         // file path. This path does not exist inside a container image. Container images
         // have their own isolated file systems — /var/legacy/reports won't be present.
-        String reportPath = "/var/legacy/reports/" + month + "_bookings.pdf"; // czr-java-001
+        String reportPath = reportBasePath + month + "_bookings.pdf"; // cz-java-0057: replaced hardcoded path with env-var-backed @Value
 
         Map<String, Object> response = new HashMap<>();
         response.put("reportPath", reportPath);
