@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReportService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ResortsLite</a> &gt; <a href="index.source.html" class="el_package">com.demo.resortslite</a> &gt; <span class="el_source">ReportService.java</span></div><h1>ReportService.java</h1><pre class="source lang-java linenums">package com.demo.resortslite;
+
+import org.springframework.stereotype.Service;
+
+import java.io.FileWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
+
+@Service
+<span class="fc" id="L17">public class ReportService {</span>
+
+    // NOTE: Report base path should be externalised to environment variable / cloud storage
+    // (e.g., S3 bucket) for container/cloud deployments.
+    private static final String REPORT_BASE_PATH = &quot;/var/legacy/reports/&quot;;
+
+    // NOTE: Backup path should be externalised to environment variable / cloud storage.
+    private static final String BACKUP_PATH = &quot;/var/legacy/backups/nightly/&quot;;
+
+    // NOTE: Server port should be managed by the container orchestrator (ECS/EKS).
+    private static final int SERVER_PORT = 8080;
+
+    /**
+     * Generates a monthly booking report CSV file.
+     *
+     * @param month the month identifier (e.g., &quot;2024-03&quot;)
+     * @param year  the year identifier (e.g., &quot;2024&quot;)
+     * @return a map containing the generation status and file path
+     */
+    public Map&lt;String, Object&gt; generateMonthlyReport(String month, String year) {
+<span class="fc" id="L37">        String fileName = &quot;resort_report_&quot; + month + &quot;_&quot; + year + &quot;.csv&quot;;</span>
+<span class="fc" id="L38">        String fullPath = REPORT_BASE_PATH + fileName;</span>
+
+<span class="fc" id="L40">        Map&lt;String, Object&gt; result = new HashMap&lt;&gt;();</span>
+
+        try {
+<span class="fc" id="L43">            Path reportDir = Paths.get(REPORT_BASE_PATH);</span>
+<span class="pc bpc" id="L44" title="1 of 2 branches missed.">            if (!Files.exists(reportDir)) {</span>
+<span class="nc" id="L45">                Files.createDirectories(reportDir);</span>
+            }
+
+            // Fixed resource leak: using try-with-resources for FileWriter
+            // Fixed implicit charset: explicitly specifying UTF-8 (StandardCharsets.UTF_8)
+<span class="nc" id="L50">            try (FileWriter writer = new FileWriter(fullPath, StandardCharsets.UTF_8)) {</span>
+<span class="nc" id="L51">                writer.write(&quot;BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n&quot;);</span>
+<span class="nc" id="L52">                writer.write(&quot;BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n&quot;);</span>
+<span class="nc" id="L53">                writer.write(&quot;BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n&quot;);</span>
+            }
+
+<span class="nc" id="L56">            result.put(&quot;status&quot;, &quot;generated&quot;);</span>
+<span class="nc" id="L57">            result.put(&quot;path&quot;, fullPath);</span>
+<span class="nc" id="L58">            result.put(&quot;serverPort&quot;, SERVER_PORT);</span>
+
+<span class="fc" id="L60">        } catch (IOException e) {</span>
+<span class="fc" id="L61">            result.put(&quot;status&quot;, &quot;error&quot;);</span>
+<span class="fc" id="L62">            result.put(&quot;message&quot;, e.getMessage());</span>
+<span class="nc" id="L63">        }</span>
+
+<span class="fc" id="L65">        return result;</span>
+    }
+
+    /**
+     * Builds the download URL for a given report file name.
+     *
+     * @param reportName the name of the report file
+     * @return the download URL string
+     */
+    public String buildReportDownloadUrl(String reportName) {
+        // NOTE: URL scheme and host should be externalised to configuration.
+<span class="fc" id="L76">        return &quot;http://reports.resorts-internal.com:8080/download/&quot; + reportName;</span>
+    }
+
+    /**
+     * Returns system information including report paths and current timestamp.
+     *
+     * @return a map of system information key-value pairs
+     */
+    public Map&lt;String, Object&gt; getSystemInfo() {
+        // Fixed legacy java.util.Date + SimpleDateFormat: replaced with java.time.LocalDateTime
+        // and DateTimeFormatter (thread-safe, modern Java 8+ API, fully supported in Java 25)
+<span class="fc" id="L87">        String timestamp = LocalDateTime.now()</span>
+<span class="fc" id="L88">                .format(DateTimeFormatter.ofPattern(&quot;yyyy-MM-dd HH:mm:ss&quot;));</span>
+
+<span class="fc" id="L90">        Map&lt;String, Object&gt; info = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L91">        info.put(&quot;reportPath&quot;, REPORT_BASE_PATH);</span>
+<span class="fc" id="L92">        info.put(&quot;backupPath&quot;, BACKUP_PATH);</span>
+<span class="fc" id="L93">        info.put(&quot;serverPort&quot;, SERVER_PORT);</span>
+<span class="fc" id="L94">        info.put(&quot;generatedAt&quot;, timestamp);</span>
+<span class="fc" id="L95">        return info;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

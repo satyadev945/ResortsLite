@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BookingService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ResortsLite</a> &gt; <a href="index.source.html" class="el_package">com.demo.resortslite</a> &gt; <span class="el_source">BookingService.java</span></div><h1>BookingService.java</h1><pre class="source lang-java linenums">package com.demo.resortslite;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.security.MessageDigest;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+<span class="fc" id="L14">public class BookingService {</span>
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    // Credentials externalised to application.properties / environment variables
+    // (no longer hardcoded in source code)
+    @Value(&quot;${app.db.host:db-prod.resorts-internal.com}&quot;)
+    private String dbHost;
+
+    // Payment API endpoint externalised to configuration
+    @Value(&quot;${app.payment.endpoint:http://10.0.1.45:9090/payments/charge}&quot;)
+    private String paymentApi;
+
+    public Map&lt;String, Object&gt; createBooking(String guestName, String roomType,
+                                              String checkIn, String checkOut) {
+<span class="fc" id="L30">        String bookingId = &quot;BK-&quot; + UUID.randomUUID().toString().substring(0, 8).toUpperCase();</span>
+
+        // Fixed SQL injection: replaced string concatenation with parameterised query
+<span class="fc" id="L33">        String sql = &quot;INSERT INTO bookings (id, guest, room, checkin, checkout) VALUES (?, ?, ?, ?, ?)&quot;;</span>
+<span class="fc" id="L34">        jdbcTemplate.update(sql, bookingId, guestName, roomType, checkIn, checkOut);</span>
+
+        // Fixed weak hash: replaced MD5 (broken, RFC 6151) with SHA-256
+<span class="fc" id="L37">        String confirmCode = sha256Hash(bookingId + guestName);</span>
+
+<span class="fc" id="L39">        Map&lt;String, Object&gt; booking = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L40">        booking.put(&quot;bookingId&quot;, bookingId);</span>
+<span class="fc" id="L41">        booking.put(&quot;guestName&quot;, guestName);</span>
+<span class="fc" id="L42">        booking.put(&quot;roomType&quot;, roomType);</span>
+<span class="fc" id="L43">        booking.put(&quot;checkIn&quot;, checkIn);</span>
+<span class="fc" id="L44">        booking.put(&quot;checkOut&quot;, checkOut);</span>
+<span class="fc" id="L45">        booking.put(&quot;confirmationCode&quot;, confirmCode);</span>
+<span class="fc" id="L46">        booking.put(&quot;dbHost&quot;, dbHost);</span>
+<span class="fc" id="L47">        return booking;</span>
+    }
+
+    public Map&lt;String, Object&gt; getBookingById(String bookingId) {
+        // Fixed SQL injection: replaced string concatenation with parameterised query
+<span class="fc" id="L52">        String sql = &quot;SELECT * FROM bookings WHERE id = ?&quot;;</span>
+<span class="fc" id="L53">        Map&lt;String, Object&gt; result = new HashMap&lt;&gt;();</span>
+        try {
+<span class="fc" id="L55">            result = jdbcTemplate.queryForMap(sql, bookingId);</span>
+<span class="fc" id="L56">        } catch (Exception e) {</span>
+<span class="fc" id="L57">            result.put(&quot;error&quot;, &quot;Booking not found: &quot; + bookingId);</span>
+<span class="fc" id="L58">        }</span>
+<span class="fc" id="L59">        return result;</span>
+    }
+
+    public String calculateRoomPrice(String roomType, int nights, String season, String loyalty) {
+<span class="fc bfc" id="L63" title="All 5 branches covered.">        double basePrice = switch (roomType) {</span>
+<span class="fc" id="L64">            case &quot;STANDARD&quot; -&gt; 120.0;</span>
+<span class="fc" id="L65">            case &quot;DELUXE&quot;   -&gt; 200.0;</span>
+<span class="fc" id="L66">            case &quot;SUITE&quot;    -&gt; 350.0;</span>
+<span class="fc" id="L67">            case &quot;VILLA&quot;    -&gt; 600.0;</span>
+<span class="fc" id="L68">            default         -&gt; 120.0;</span>
+        };
+
+<span class="fc bfc" id="L71" title="All 3 branches covered.">        basePrice = switch (season) {</span>
+<span class="fc" id="L72">            case &quot;PEAK&quot; -&gt; basePrice * 1.5;</span>
+<span class="fc" id="L73">            case &quot;OFF&quot;  -&gt; basePrice * 0.8;</span>
+<span class="fc" id="L74">            default     -&gt; basePrice;</span>
+        };
+
+<span class="fc bfc" id="L77" title="All 4 branches covered.">        basePrice = switch (loyalty) {</span>
+<span class="fc" id="L78">            case &quot;GOLD&quot;     -&gt; basePrice * 0.9;</span>
+<span class="fc" id="L79">            case &quot;PLATINUM&quot; -&gt; basePrice * 0.8;</span>
+<span class="fc" id="L80">            case &quot;DIAMOND&quot;  -&gt; basePrice * 0.7;</span>
+<span class="fc" id="L81">            default         -&gt; basePrice;</span>
+        };
+
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        if (nights &gt;= 14) {</span>
+<span class="fc" id="L85">            basePrice = basePrice * 0.90;</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        } else if (nights &gt;= 7) {</span>
+<span class="fc" id="L87">            basePrice = basePrice * 0.95;</span>
+        }
+
+<span class="fc" id="L90">        double total = basePrice * nights;</span>
+<span class="fc" id="L91">        return String.format(&quot;%.2f&quot;, total);</span>
+    }
+
+    public boolean isRoomAvailable(String roomType) {
+<span class="fc" id="L95">        return isValidRoomType(roomType);</span>
+    }
+
+    private boolean isValidRoomType(String roomType) {
+<span class="fc bfc" id="L99" title="All 4 branches covered.">        return &quot;STANDARD&quot;.equals(roomType) || &quot;DELUXE&quot;.equals(roomType)</span>
+<span class="fc bfc" id="L100" title="All 4 branches covered.">                || &quot;SUITE&quot;.equals(roomType) || &quot;VILLA&quot;.equals(roomType);</span>
+    }
+
+    public String generateReport(String month) {
+<span class="fc" id="L104">        return &quot;Report generation triggered for: &quot; + month + &quot; via &quot; + paymentApi;</span>
+    }
+
+    /**
+     * Computes a SHA-256 hex digest of the given input string.
+     * Replaces the former MD5-based implementation (MD5 is broken per RFC 6151).
+     */
+    private String sha256Hash(String input) {
+        try {
+<span class="fc" id="L113">            MessageDigest md = MessageDigest.getInstance(&quot;SHA-256&quot;);</span>
+<span class="fc" id="L114">            byte[] hash = md.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));</span>
+<span class="fc" id="L115">            StringBuilder sb = new StringBuilder();</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">            for (byte b : hash) {</span>
+<span class="fc" id="L117">                sb.append(String.format(&quot;%02x&quot;, b));</span>
+            }
+<span class="fc" id="L119">            return sb.toString();</span>
+<span class="nc" id="L120">        } catch (Exception e) {</span>
+<span class="nc" id="L121">            return input;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
