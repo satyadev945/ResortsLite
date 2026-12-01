@@ -16,6 +16,7 @@ public class ReportService {
 
     // cz-java-0057: replaced hardcoded absolute path with ConfigMap-injected environment variable
     // Injected via REPORT_BASE_PATH env var (EKS ConfigMap / Pod spec envFrom)
+    // Report content is handled as byte[] (PostgreSQL BYTEA via getBytes()/setBytes()), not IMAGE/Blob streams.
     @Value("${app.report.base-path:#{systemEnvironment['REPORT_BASE_PATH'] ?: '/tmp/reports/'}}")
     private String REPORT_BASE_PATH;
 
