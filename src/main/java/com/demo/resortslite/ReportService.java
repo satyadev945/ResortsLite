@@ -1,5 +1,6 @@
 package com.demo.resortslite;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -13,28 +14,31 @@ import java.util.Map;
 @Service
 public class ReportService {
 
-    // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute path.
-    // /var/legacy/reports does not exist in a Docker container image. Breaks containerisation.
-    // Must use volume mounts, cloud object storage (S3 / Azure Blob), or environment variable.
-    private static final String REPORT_BASE_PATH = "/var/legacy/reports/"; // czr-java-001
+    // cz-java-0057: Replaced hardcoded absolute path "/var/legacy/reports/" with
+    // environment-variable-backed @Value. Set REPORT_BASE_PATH env var in EKS ConfigMap/Pod spec.
+    @Value("${app.report.base-path:${REPORT_BASE_PATH:/var/legacy/reports}}")
+    private String reportBasePath; // cz-java-0057
 
-    // VIOLATION czr-java-001 [Software Portability / Mandatory]: Windows-style absolute path
-    // will fail on any Linux-based container or cloud host. Hard dependency on OS path structure.
-    private static final String BACKUP_PATH = "C:\\ResortBackups\\nightly\\"; // czr-java-001
+    // cz-java-0057: Replaced hardcoded Windows absolute path "C:\\ResortBackups\\nightly\\"
+    // with environment-variable-backed @Value. Set BACKUP_PATH env var in EKS ConfigMap/Pod spec.
+    @Value("${app.backup.path:${BACKUP_PATH:/backups/nightly}}")
+    private String backupPath; // cz-java-0057
 
-    // VIOLATION [Software Portability / High]: Fixed server port hardcoded in application logic.
-    // Container orchestration (ECS / EKS) dynamically assigns ports. Hardcoded ports prevent
+    // cz-java-0061: Replaced hardcoded port 8080 with environment-variable-backed @Value.
+    // Container orchestration (ECS / EKS) dynamically assigns ports; hardcoded ports prevent
     // dynamic port binding required for modern container deployment and service discovery.
-    private static final int SERVER_PORT = 8080; // czr-port-001
+    // Set SERVER_PORT env var in EKS ConfigMap/Pod spec (e.g. SERVER_PORT=8080).
+    @Value("${server.port:${SERVER_PORT:8080}}")
+    private int serverPort; // cz-java-0061
 
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
-        String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001
+        String fullPath = reportBasePath + "/" + fileName; // cz-java-0057
 
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
+            File reportDir = new File(reportBasePath); // cz-java-0057
             if (!reportDir.exists()) {
                 reportDir.mkdirs();
             }
@@ -47,7 +51,7 @@ public class ReportService {
 
             result.put("status", "generated");
             result.put("path", fullPath);
-            result.put("serverPort", SERVER_PORT); // czr-port-001
+            result.put("serverPort", serverPort); // cz-java-0061: now env-var-driven
 
         } catch (IOException e) {
             result.put("status", "error");
@@ -69,9 +73,9 @@ public class ReportService {
     public Map<String, Object> getSystemInfo() { // doc-missing-001
         String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date());
         Map<String, Object> info = new HashMap<>();
-        info.put("reportPath", REPORT_BASE_PATH);  // czr-java-001
-        info.put("backupPath", BACKUP_PATH);        // czr-java-001
-        info.put("serverPort", SERVER_PORT);        // czr-port-001
+        info.put("reportPath", reportBasePath);  // cz-java-0057
+        info.put("backupPath", backupPath);       // cz-java-0057
+        info.put("serverPort", serverPort);       // cz-java-0061: now env-var-driven
         info.put("generatedAt", timestamp);
         return info;
     }
