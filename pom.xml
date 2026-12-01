@@ -19,7 +19,22 @@
 
     <properties>
         <java.version>1.8</java.version>
+        <!-- Spring Cloud GCP BOM version aligned with Spring Boot 2.7.x -->
+        <spring-cloud-gcp.version>3.7.8</spring-cloud-gcp.version>
     </properties>
+
+    <!-- cr-java-0069 FIX: Import Spring Cloud GCP BOM to manage Secret Manager dependency versions -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.google.cloud</groupId>
+                <artifactId>spring-cloud-gcp-dependencies</artifactId>
+                <version>${spring-cloud-gcp.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -66,6 +81,35 @@
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        <!-- Google Cloud Storage SDK for cloud-native file storage (replaces local file system) -->
+        <dependency>
+            <groupId>com.google.cloud</groupId>
+            <artifactId>google-cloud-storage</artifactId>
+            <version>2.29.1</version>
+        </dependency>
+        <!-- cr-java-0069 FIX: Spring Cloud GCP Secret Manager starter.
+             Enables the sm:// property source so that spring.datasource.username
+             and spring.datasource.password are resolved from Google Secret Manager
+             at application startup — no credentials stored in source code. -->
+        <dependency>
+            <groupId>com.google.cloud</groupId>
+            <artifactId>spring-cloud-gcp-starter-secretmanager</artifactId>
+        </dependency>
+        <!-- cr-java-0065 FIX: Spring Boot Redis starter for Google Cloud Memorystore for Redis.
+             Provides RedisTemplate and auto-configuration for connecting to a Redis instance.
+             Replaces HttpSession-based state storage with a centralized, distributed store
+             that enables stateless application architecture and horizontal scaling. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <!-- cr-java-0065 FIX: Spring Session Data Redis enables transparent HTTP session
+             replication to Google Cloud Memorystore for Redis. All application instances
+             share the same session store — no server affinity or sticky sessions required. -->
+        <dependency>
+            <groupId>org.springframework.session</groupId>
+            <artifactId>spring-session-data-redis</artifactId>
         </dependency>
     </dependencies>
 

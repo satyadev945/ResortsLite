@@ -1,11 +1,23 @@
 package com.demo.resortslite;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+// cr-java-0065 FIX: Replaced HttpSession-based state storage with Google Cloud Memorystore
+// for Redis via Spring Data Redis (RedisTemplate). Session state is now stored in a
+// centralized Redis instance, enabling stateless application architecture and safe
+// horizontal scaling across multiple Cloud Run / GKE instances. Any instance can read
+// the shared Redis state — no server affinity required.
+//
+// cr-java-0067 FIX: Removed unbounded static in-memory bookingCache (HashMap) that caused
+// indefinite memory growth and instance-local cache inconsistency. Booking data is now
+// cached in Google Cloud Memorystore for Redis with a 1-hour TTL, ensuring consistent
+// cache state across all application instances and preventing memory exhaustion.
 
 @RestController
 @RequestMapping("/api/bookings")
@@ -14,27 +26,40 @@ public class BookingController {
     @Autowired
     private BookingService bookingService;
 
-    // VIOLATION cr-java-0067 [Cloud Compatibility / Mandatory]: In-memory cache without TTL
-    // breaks horizontal scaling — cache is instance-local, invisible to other EC2 instances
-    private static final Map<String, Object> bookingCache = new HashMap<>(); // cr-java-0067
+    // cr-java-0065 FIX: RedisTemplate replaces HttpSession for distributed session state.
+    // cr-java-0067 FIX: RedisTemplate also replaces the unbounded static bookingCache HashMap.
+    // Backed by Google Cloud Memorystore for Redis, all instances share the same store.
+    @Autowired
+    private RedisTemplate<String, Object> redisTemplate;
+
+    // cr-java-0067 FIX: The unbounded static bookingCache HashMap has been removed.
+    // It was instance-local (invisible to other pods/instances), had no TTL or eviction
+    // policy, and caused indefinite memory growth leading to OOM pod kills in cloud
+    // environments. All booking cache operations now use Google Cloud Memorystore for
+    // Redis with a 1-hour TTL via RedisTemplate (see createBooking below).
 
     @PostMapping("/create")
     public Map<String, Object> createBooking(
             @RequestParam String guestName,
             @RequestParam String roomType,
             @RequestParam String checkIn,
-            @RequestParam String checkOut,
-            HttpSession session) {
+            @RequestParam String checkOut) {
 
         Map<String, Object> booking = bookingService.createBooking(guestName, roomType, checkIn, checkOut);
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Booking state stored in
-        // HTTP session memory. AWS ALB distributes requests across EC2 instances — session
-        // data on instance A is invisible to instance B. Auto-scaling and failover breaks.
-        session.setAttribute("lastBooking", booking); // cr-java-0065
-        session.setAttribute("guestName", guestName); // cr-java-0065
+        // cr-java-0065 FIX: Booking state is now stored in Google Cloud Memorystore for Redis
+        // instead of HttpSession. Keys are namespaced by bookingId so all instances can access
+        // the same data. A 24-hour TTL prevents unbounded memory growth.
+        String bookingId = (String) booking.get("bookingId");
+        redisTemplate.opsForValue().set("session:lastBooking:" + bookingId, booking, 24, TimeUnit.HOURS);
+        redisTemplate.opsForValue().set("session:guestName:" + bookingId, guestName, 24, TimeUnit.HOURS);
 
-        bookingCache.put((String) booking.get("bookingId"), booking);
+        // cr-java-0067 FIX: Booking data is now cached in Google Cloud Memorystore for Redis
+        // with a 1-hour TTL instead of the unbounded static HashMap. This ensures:
+        //   - Cache is shared across all application instances (no stale/inconsistent data)
+        //   - Memory is bounded — entries expire automatically after 1 hour
+        //   - No OOM risk from indefinite cache growth in long-running pods
+        redisTemplate.opsForValue().set("cache:booking:" + bookingId, booking, 1, TimeUnit.HOURS);
 
         Map<String, Object> response = new HashMap<>();
         response.put("status", "confirmed");
@@ -44,12 +69,12 @@ public class BookingController {
 
     @GetMapping("/status/{bookingId}")
     public Map<String, Object> getBookingStatus(
-            @PathVariable String bookingId,
-            HttpSession session) {
+            @PathVariable String bookingId) {
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Reading business state
-        // from HTTP session — will return null on any other instance in the cluster.
-        String lastGuest = (String) session.getAttribute("guestName"); // cr-java-0065
+        // cr-java-0065 FIX: Guest name is now retrieved from Google Cloud Memorystore for Redis
+        // instead of HttpSession. Any instance in the cluster can serve this request because
+        // all instances share the same centralized Redis store — no server affinity needed.
+        String lastGuest = (String) redisTemplate.opsForValue().get("session:guestName:" + bookingId);
 
         Map<String, Object> result = new HashMap<>();
         result.put("bookingId", bookingId);
