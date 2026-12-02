@@ -1,10 +1,17 @@
 package com.demo.resortslite;
 
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.blob.BlobClient;
+import com.azure.storage.blob.BlobContainerClient;
+import com.azure.storage.blob.BlobServiceClient;
+import com.azure.storage.blob.BlobServiceClientBuilder;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
-import java.io.FileWriter;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
@@ -27,6 +34,14 @@ public class ReportService {
     // dynamic port binding required for modern container deployment and service discovery.
     private static final int SERVER_PORT = 8080; // czr-port-001
 
+    @Value("${azure.storage.endpoint:}")
+    private String storageEndpoint;
+
+    @Value("${azure.storage.container:}")
+    private String storageContainer;
+
+    private BlobContainerClient containerClient;
+
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
         String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001
@@ -34,27 +49,47 @@ public class ReportService {
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
-            if (!reportDir.exists()) {
-                reportDir.mkdirs();
-            }
+            StringBuilder csv = new StringBuilder();
+            csv.append("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
+            csv.append("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
+            csv.append("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
+            byte[] data = csv.toString().getBytes(StandardCharsets.UTF_8);
 
-            FileWriter writer = new FileWriter(fullPath);
-            writer.write("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
-            writer.write("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
-            writer.write("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
-            writer.close();
+            BlobClient blobClient = getContainerClient().getBlobClient(fileName);
+            blobClient.upload(new ByteArrayInputStream(data), data.length, true);
 
             result.put("status", "generated");
             result.put("path", fullPath);
             result.put("serverPort", SERVER_PORT); // czr-port-001
 
-        } catch (IOException e) {
+        } catch (IOException | AzureException e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
         }
 
         return result;
+    }
+
+    // Built lazily on first use, inside the caller's try, so the application starts without Azure.
+    private synchronized BlobContainerClient getContainerClient() throws IOException {
+        if (containerClient == null) {
+            if (storageEndpoint == null || storageEndpoint.trim().isEmpty()) {
+                throw new IOException("AZURE_STORAGE_ENDPOINT is not set");
+            }
+            if (storageContainer == null || storageContainer.trim().isEmpty()) {
+                throw new IOException("AZURE_STORAGE_CONTAINER is not set");
+            }
+            BlobServiceClient serviceClient = new BlobServiceClientBuilder()
+                    .endpoint(storageEndpoint)
+                    .credential(new DefaultAzureCredentialBuilder().build())
+                    .buildClient();
+            BlobContainerClient client = serviceClient.getBlobContainerClient(storageContainer);
+            if (!client.exists()) {
+                client.create();
+            }
+            containerClient = client;
+        }
+        return containerClient;
     }
 
     // VIOLATION [Code Sustainability / Medium]: No JavaDoc or method documentation.
