@@ -53,6 +53,7 @@ public class ReportService {
             csv.append("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
             csv.append("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
             csv.append("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
+            // Binary content is stored as PostgreSQL BYTEA (no IMAGE type); use plain byte[] / getBytes()/setBytes()
             byte[] data = csv.toString().getBytes(StandardCharsets.UTF_8);
 
             BlobClient blobClient = getContainerClient().getBlobClient(fileName);
