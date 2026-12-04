@@ -1,0 +1,30 @@
+version: "3.8"
+
+services:
+  resortslite:
+    image: resortslite:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: resortslite
+    ports:
+      - "8080:8080"
+    environment:
+      # Spring Boot profile
+      SPRING_PROFILES_ACTIVE: prod
+      # Database credentials — provided from the host environment
+      DB_HOST: ${DB_HOST:?set DB_HOST}
+      DB_PORT: ${DB_PORT:-1433}
+      DB_NAME: ${DB_NAME:-ResortsDB}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      # Internal service endpoints
+      PAYMENT_ENDPOINT: ${PAYMENT_ENDPOINT:-http://payment-svc.internal:9090/charge}
+      INVENTORY_ENDPOINT: ${INVENTORY_ENDPOINT:-http://inventory-svc.internal:8081/rooms}
+      NOTIFICATION_ENDPOINT: ${NOTIFICATION_ENDPOINT:-http://notify.internal:7070/send}
+      # File paths for reports and backups
+      REPORT_PATH: ${REPORT_PATH:-/app/reports/}
+      BACKUP_PATH: ${BACKUP_PATH:-/app/backups/}
+    volumes:
+      - ./reports:/app/reports
+      - ./backups:/app/backups
