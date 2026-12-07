@@ -14,7 +14,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       # Database credentials — provided from the host environment
       DB_HOST: ${DB_HOST:?set DB_HOST}
-      DB_PORT: ${DB_PORT:-1433}
+      DB_PORT: ${DB_PORT:-5432}
       DB_NAME: ${DB_NAME:-ResortsDB}
       DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
