@@ -28,6 +28,9 @@ public class ReportService {
     // dynamic port binding required for modern container deployment and service discovery.
     private static final int SERVER_PORT = 8080; // czr-port-001
 
+    // PostgreSQL BYTEA replaces SQL Server IMAGE; access via getBytes()/setBytes()
+    private static final String BINARY_COLUMN_TYPE = "BYTEA";
+
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
         String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001

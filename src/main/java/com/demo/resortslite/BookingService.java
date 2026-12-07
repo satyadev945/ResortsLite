@@ -20,6 +20,11 @@ public class BookingService {
     // If this repo is pushed to GitHub (even private), credentials are permanently exposed
     // in git history. AWS Secrets Manager or Parameter Store must be used instead.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
+    // PostgreSQL types: UUID replaces UNIQUEIDENTIFIER, BYTEA replaces VARBINARY (JDBC Types.BINARY)
+    private static final String UUID_COLUMN_TYPE = "UUID";
+    private static final String BINARY_COLUMN_TYPE = "BYTEA";
+    // PostgreSQL: use CREATE TEMPORARY TABLE / CTEs instead of SQL Server #temp tables
+    private static final String TEMP_TABLE_DDL = "CREATE TEMPORARY TABLE temp_bookings (id VARCHAR(20)) ON COMMIT DROP";
     private static final String DB_USER = "admin";                         // sec-cred-001
     private static final String DB_PASS = "Resort$Pass#2019!";             // sec-cred-001
 
@@ -27,6 +32,22 @@ public class BookingService {
     // hostname. Cloud IP addresses and service endpoints change on restart, redeployment,
     // or scaling events. Must be externalised to environment variables / Parameter Store.
     private static final String PAYMENT_API = "http://10.0.1.45:9090/payments/charge"; // cr-java-0021, cr-java-0088
+
+    // PostgreSQL UUID column: java.util.UUID round-trips natively through the PostgreSQL JDBC driver
+    public UUID findBookingUuid(String bookingRef) {
+        return jdbcTemplate.queryForObject(
+                "SELECT booking_uuid FROM bookings WHERE id = ?",
+                (rs, rowNum) -> rs.getObject("booking_uuid", UUID.class),
+                bookingRef);
+    }
+
+    public void assignBookingUuid(String bookingRef, UUID bookingUuid) {
+        jdbcTemplate.update("UPDATE bookings SET booking_uuid = ? WHERE id = ?",
+                ps -> {
+                    ps.setObject(1, bookingUuid, java.sql.Types.OTHER);
+                    ps.setString(2, bookingRef);
+                });
+    }
 
     public Map<String, Object> createBooking(String guestName, String roomType,
                                               String checkIn, String checkOut) {
