@@ -1,17 +1,19 @@
 package com.demo.resortslite;
 
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 
 @Service
-public class ReportService {
+public class ReportService implements DisposableBean {
 
     // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute path.
     // /var/legacy/reports does not exist in a Docker container image. Breaks containerisation.
@@ -27,34 +29,51 @@ public class ReportService {
     // dynamic port binding required for modern container deployment and service discovery.
     private static final int SERVER_PORT = 8080; // czr-port-001
 
+    private S3Client reportS3Client; // lazy S3 client, built on first use inside the old try
+
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
-        String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001
 
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
-            if (!reportDir.exists()) {
-                reportDir.mkdirs();
+            // S3 bucket for the report object — environment variable, never in the code.
+            String bucketName = System.getenv("REPORT_S3_BUCKET");
+            if (bucketName == null || bucketName.trim().isEmpty()) {
+                throw new IllegalStateException("REPORT_S3_BUCKET is not set");
+            }
+            if (reportS3Client == null) {
+                reportS3Client = S3Client.create();
             }
 
-            FileWriter writer = new FileWriter(fullPath);
-            writer.write("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
-            writer.write("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
-            writer.write("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
-            writer.close();
+            String csv = "BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n"
+                    + "BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n"
+                    + "BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n";
+            PutObjectRequest putRequest = PutObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(fileName)
+                    .contentType("text/csv")
+                    .build();
+            reportS3Client.putObject(putRequest, RequestBody.fromString(csv));
 
             result.put("status", "generated");
-            result.put("path", fullPath);
+            result.put("path", "s3://" + bucketName + "/" + fileName);
             result.put("serverPort", SERVER_PORT); // czr-port-001
 
-        } catch (IOException e) {
+        } catch (SdkException | IllegalStateException e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
         }
 
         return result;
+    }
+
+    @Override
+    public void destroy() {
+        if (reportS3Client != null) {
+            reportS3Client.close();
+            reportS3Client = null;
+        }
     }
 
     // VIOLATION [Code Sustainability / Medium]: No JavaDoc or method documentation.
