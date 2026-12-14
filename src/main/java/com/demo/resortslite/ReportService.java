@@ -1,10 +1,16 @@
 package com.demo.resortslite;
 
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.blob.BlobClient;
+import com.azure.storage.blob.BlobContainerClient;
+import com.azure.storage.blob.BlobServiceClient;
+import com.azure.storage.blob.BlobServiceClientBuilder;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
-import java.io.FileWriter;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
@@ -27,6 +33,9 @@ public class ReportService {
     // dynamic port binding required for modern container deployment and service discovery.
     private static final int SERVER_PORT = 8080; // czr-port-001
 
+    // Cliente de Blob Storage: se construye de forma perezosa en el primer uso
+    private BlobContainerClient containerClient;
+
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
         String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001
@@ -34,27 +43,61 @@ public class ReportService {
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
-            if (!reportDir.exists()) {
-                reportDir.mkdirs();
-            }
+            // Los informes se guardan en Azure Blob Storage; el cliente se crea al primer uso
+            BlobContainerClient container = getContainerClient();
 
-            FileWriter writer = new FileWriter(fullPath);
-            writer.write("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
-            writer.write("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
-            writer.write("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
-            writer.close();
+            StringBuilder csv = new StringBuilder();
+            csv.append("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
+            csv.append("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
+            csv.append("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
+            byte[] data = csv.toString().getBytes(Charset.defaultCharset());
+
+            BlobClient blobClient = container.getBlobClient(fileName);
+            blobClient.upload(new ByteArrayInputStream(data), data.length, true);
 
             result.put("status", "generated");
-            result.put("path", fullPath);
+            result.put("path", blobClient.getBlobUrl());
             result.put("serverPort", SERVER_PORT); // czr-port-001
 
-        } catch (IOException e) {
+        } catch (IOException | AzureException e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
         }
 
         return result;
+    }
+
+    /**
+     * Cliente del contenedor de Azure Blob Storage, creado una sola vez en el primer uso.
+     * Endpoint y contenedor vienen de AZURE_STORAGE_ENDPOINT y AZURE_STORAGE_CONTAINER;
+     * la credencial la resuelve DefaultAzureCredential (identidad administrada).
+     */
+    private synchronized BlobContainerClient getContainerClient() throws IOException {
+        if (containerClient == null) {
+            String endpoint = System.getenv("AZURE_STORAGE_ENDPOINT");
+            String containerName = System.getenv("AZURE_STORAGE_CONTAINER");
+            if (endpoint == null || endpoint.isEmpty()) {
+                throw new IOException("AZURE_STORAGE_ENDPOINT is not set");
+            }
+            if (containerName == null || containerName.isEmpty()) {
+                throw new IOException("AZURE_STORAGE_CONTAINER is not set");
+            }
+            BlobServiceClient serviceClient;
+            try {
+                serviceClient = new BlobServiceClientBuilder()
+                        .endpoint(endpoint)
+                        .credential(new DefaultAzureCredentialBuilder().build())
+                        .buildClient();
+            } catch (IllegalArgumentException e) {
+                throw new IOException("AZURE_STORAGE_ENDPOINT is not valid: " + e.getMessage(), e);
+            }
+            BlobContainerClient client = serviceClient.getBlobContainerClient(containerName);
+            if (!client.exists()) {
+                client.create();
+            }
+            containerClient = client;
+        }
+        return containerClient;
     }
 
     // VIOLATION [Code Sustainability / Medium]: No JavaDoc or method documentation.
