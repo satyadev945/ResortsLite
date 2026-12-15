@@ -1,0 +1,21 @@
+services:
+  resdpmono:
+    image: resdpmono:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: ${DB_URL:?set DB_URL}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      REPORT_BASE_PATH: ${REPORT_BASE_PATH:-/app/reports}
+      BACKUP_PATH: ${BACKUP_PATH:-/app/backups}
+    volumes:
+      - report-data:/app/reports
+      - backup-data:/app/backups
+
+volumes:
+  report-data:
+  backup-data:
