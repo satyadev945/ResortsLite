@@ -2,9 +2,15 @@ package com.demo.resortslite;
 
 import org.springframework.stereotype.Service;
 
-import java.io.File;
-import java.io.FileWriter;
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.blob.BlobContainerClient;
+import com.azure.storage.blob.BlobServiceClient;
+import com.azure.storage.blob.BlobServiceClientBuilder;
+
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
@@ -27,6 +33,38 @@ public class ReportService {
     // dynamic port binding required for modern container deployment and service discovery.
     private static final int SERVER_PORT = 8080; // czr-port-001
 
+    // Cliente de Blob Storage: se crea una sola vez, en el primer uso y dentro del try de quien lo llama.
+    private volatile BlobContainerClient containerClient;
+
+    private BlobContainerClient getContainerClient() throws IOException {
+        BlobContainerClient client = containerClient;
+        if (client == null) {
+            synchronized (this) {
+                client = containerClient;
+                if (client == null) {
+                    String endpoint = System.getenv("AZURE_STORAGE_ENDPOINT");
+                    String containerName = System.getenv("AZURE_STORAGE_CONTAINER");
+                    if (endpoint == null || endpoint.isEmpty()) {
+                        throw new IOException("AZURE_STORAGE_ENDPOINT is not set");
+                    }
+                    if (containerName == null || containerName.isEmpty()) {
+                        throw new IOException("AZURE_STORAGE_CONTAINER is not set");
+                    }
+                    BlobServiceClient serviceClient = new BlobServiceClientBuilder()
+                            .endpoint(endpoint)
+                            .credential(new DefaultAzureCredentialBuilder().build())
+                            .buildClient();
+                    client = serviceClient.getBlobContainerClient(containerName);
+                    if (!client.exists()) {
+                        client.create();
+                    }
+                    containerClient = client;
+                }
+            }
+        }
+        return client;
+    }
+
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
         String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001
@@ -34,22 +72,22 @@ public class ReportService {
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
-            if (!reportDir.exists()) {
-                reportDir.mkdirs();
-            }
+            // Los bytes del informe se construyen en memoria y van solo a Azure Blob Storage.
+            StringBuilder content = new StringBuilder();
+            content.append("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
+            content.append("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
+            content.append("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
+            byte[] data = content.toString().getBytes(StandardCharsets.UTF_8);
 
-            FileWriter writer = new FileWriter(fullPath);
-            writer.write("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
-            writer.write("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
-            writer.write("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
-            writer.close();
+            BlobContainerClient container = getContainerClient();
+            container.getBlobClient(fileName)
+                    .upload(new ByteArrayInputStream(data), data.length, true);
 
             result.put("status", "generated");
             result.put("path", fullPath);
             result.put("serverPort", SERVER_PORT); // czr-port-001
 
-        } catch (IOException e) {
+        } catch (IOException | AzureException e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
         }
