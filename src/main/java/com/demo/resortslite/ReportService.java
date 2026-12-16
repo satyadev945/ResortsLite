@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+// Contenido binario: se almacena como BYTEA en PostgreSQL (getBytes()/setBytes(), sin IMAGE)
 import java.util.HashMap;
 import java.util.Map;
 
