@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resortslite
+  namespace: resortslite
+  labels:
+    app: resortslite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: resortslite
+  template:
+    metadata:
+      labels:
+        app: resortslite
+    spec:
+      containers:
+        - name: resortslite
+          image: "{{IMAGE_URI}}"
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "default"
+            - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+              value: "optional:file:/app/config/"
+            - name: APP_PAYMENT_ENDPOINT
+              value: "{{APP_PAYMENT_ENDPOINT}}"
+            - name: APP_INVENTORY_ENDPOINT
+              value: "{{APP_INVENTORY_ENDPOINT}}"
+            - name: APP_NOTIFICATION_ENDPOINT
+              value: "{{APP_NOTIFICATION_ENDPOINT}}"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: spring-config
+              mountPath: /app/config
+              readOnly: true
+            - name: reports-vol
+              mountPath: /app/reports
+            - name: backups-vol
+              mountPath: /app/backups
+            - name: logs-vol
+              mountPath: /app/logs
+      volumes:
+        - name: spring-config
+          configMap:
+            name: resortslite-spring-config
+            optional: true
+        - name: reports-vol
+          emptyDir: {}
+        - name: backups-vol
+          emptyDir: {}
+        - name: logs-vol
+          emptyDir: {}
