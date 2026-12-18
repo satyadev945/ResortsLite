@@ -12,7 +12,7 @@ services:
       # External dependencies (database, internal APIs). The values shown here are
       # the application's own defaults from src/main/resources/application.properties;
       # override them in the shell that runs compose when the deployment differs.
-      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:oracle:thin:@db-prod.resorts-internal.com:1521:ORCL}
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://db-prod.resorts-internal.com:5432/orcl}
       APP_PAYMENT_ENDPOINT: ${APP_PAYMENT_ENDPOINT:-http://payment-svc.internal:9090/charge}
       APP_INVENTORY_ENDPOINT: ${APP_INVENTORY_ENDPOINT:-http://inventory-svc.internal:8081/rooms}
       APP_NOTIFICATION_ENDPOINT: ${APP_NOTIFICATION_ENDPOINT:-http://notify.internal:7070/send}
