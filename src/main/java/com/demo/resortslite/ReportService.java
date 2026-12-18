@@ -16,7 +16,13 @@ public class ReportService {
     // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute path.
     // /var/legacy/reports does not exist in a Docker container image. Breaks containerisation.
     // Must use volume mounts, cloud object storage (S3 / Azure Blob), or environment variable.
-    private static final String REPORT_BASE_PATH = "/var/legacy/reports/"; // czr-java-001
+    // Report directory: an Amazon EFS mount point, set with DATA_DIR (old path kept as default).
+    private static final String REPORT_BASE_PATH = withTrailingSlash(
+            System.getenv().getOrDefault("DATA_DIR", "/var/legacy/reports/")); // czr-java-001
+
+    private static String withTrailingSlash(String dir) {
+        return dir.endsWith("/") ? dir : dir + "/";
+    }
 
     // VIOLATION czr-java-001 [Software Portability / Mandatory]: Windows-style absolute path
     // will fail on any Linux-based container or cloud host. Hard dependency on OS path structure.
