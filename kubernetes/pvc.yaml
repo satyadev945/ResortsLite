@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: test-con-app-db-data-pvc
+  namespace: test-con-app-db
+  labels:
+    app: test-con-app-db
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: test-con-app-db-efs-sc
+  resources:
+    requests:
+      storage: 10Gi

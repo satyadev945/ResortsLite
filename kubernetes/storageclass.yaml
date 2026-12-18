@@ -1,0 +1,14 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: test-con-app-db-efs-sc
+  labels:
+    app: test-con-app-db
+provisioner: efs.csi.aws.com
+parameters:
+  provisioningMode: efs-ap
+  fileSystemId: "{{EFS_FILE_SYSTEM_ID}}"
+  directoryPerms: "700"
+  uid: "1000"
+  gid: "1000"
+  basePath: "/test-con-app-db"
