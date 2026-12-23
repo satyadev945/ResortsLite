@@ -17,6 +17,14 @@ import java.util.Map;
 @Service
 public class ReportService implements DisposableBean {
 
+    // Binary report content is stored in PostgreSQL BYTEA columns (columnDefinition = "BYTEA")
+    // and accessed with standard JDBC getBytes()/setBytes() instead of SQL Server IMAGE streaming.
+    private static final String REPORT_BINARY_COLUMN_TYPE = "BYTEA";
+
+    byte[] toBinaryColumnValue(String content) {
+        return content.getBytes(StandardCharsets.UTF_8);
+    }
+
     // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute path.
     // /var/legacy/reports does not exist in a Docker container image. Breaks containerisation.
     // Must use volume mounts, cloud object storage (S3 / Azure Blob), or environment variable.
