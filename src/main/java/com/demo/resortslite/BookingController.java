@@ -1,9 +1,12 @@
 package com.demo.resortslite;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpSession;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -14,9 +17,26 @@ public class BookingController {
     @Autowired
     private BookingService bookingService;
 
-    // VIOLATION cr-java-0067 [Cloud Compatibility / Mandatory]: In-memory cache without TTL
-    // breaks horizontal scaling — cache is instance-local, invisible to other EC2 instances
-    private static final Map<String, Object> bookingCache = new HashMap<>(); // cr-java-0067
+    // Booking cache in Azure Cache for Redis, shared by all instances, every entry with a TTL.
+    private static final Duration BOOKING_CACHE_TTL = Duration.ofMinutes(15);
+    private static final String BOOKING_CACHE_PREFIX = "booking:";
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    // Best-effort write of the booking to Redis with a TTL; like the old in-memory put, it
+    // never makes the request fail.
+    private void cacheBooking(String bookingId, Map<String, Object> booking) {
+        try {
+            redisTemplate.opsForValue().set(BOOKING_CACHE_PREFIX + bookingId,
+                    objectMapper.writeValueAsString(booking), BOOKING_CACHE_TTL);
+        } catch (Exception e) {
+            // cache unavailable: the booking itself is already stored
+        }
+    }
 
     @PostMapping("/create")
     public Map<String, Object> createBooking(
@@ -28,13 +48,12 @@ public class BookingController {
 
         Map<String, Object> booking = bookingService.createBooking(guestName, roomType, checkIn, checkOut);
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Booking state stored in
-        // HTTP session memory. AWS ALB distributes requests across EC2 instances — session
-        // data on instance A is invisible to instance B. Auto-scaling and failover breaks.
+        // The HTTP session is stored in Azure Cache for Redis by Spring Session
+        // (spring.session.store-type=redis), so every instance sees the same session data.
         session.setAttribute("lastBooking", booking); // cr-java-0065
         session.setAttribute("guestName", guestName); // cr-java-0065
 
-        bookingCache.put((String) booking.get("bookingId"), booking);
+        cacheBooking((String) booking.get("bookingId"), booking);
 
         Map<String, Object> response = new HashMap<>();
         response.put("status", "confirmed");
@@ -47,8 +66,8 @@ public class BookingController {
             @PathVariable String bookingId,
             HttpSession session) {
 
-        // VIOLATION cr-java-0065 [Cloud Compatibility / Mandatory]: Reading business state
-        // from HTTP session — will return null on any other instance in the cluster.
+        // Session state is read from Azure Cache for Redis through Spring Session,
+        // so it is the same on every instance in the cluster.
         String lastGuest = (String) session.getAttribute("guestName"); // cr-java-0065
 
         Map<String, Object> result = new HashMap<>();

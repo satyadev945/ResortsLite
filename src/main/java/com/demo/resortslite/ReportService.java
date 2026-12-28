@@ -1,55 +1,85 @@
 package com.demo.resortslite;
 
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.blob.BlobContainerClient;
+import com.azure.storage.blob.BlobServiceClientBuilder;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
-import java.io.FileWriter;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 
 @Service
 public class ReportService {
 
-    // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute path.
-    // /var/legacy/reports does not exist in a Docker container image. Breaks containerisation.
-    // Must use volume mounts, cloud object storage (S3 / Azure Blob), or environment variable.
-    private static final String REPORT_BASE_PATH = "/var/legacy/reports/"; // czr-java-001
+    // Reports are kept in Azure Blob Storage: the old directory is now the blob name prefix
+    // inside the container named by AZURE_STORAGE_CONTAINER.
+    private static final String REPORT_BASE_PATH = "reports/"; // czr-java-001
 
-    // VIOLATION czr-java-001 [Software Portability / Mandatory]: Windows-style absolute path
-    // will fail on any Linux-based container or cloud host. Hard dependency on OS path structure.
-    private static final String BACKUP_PATH = "C:\\ResortBackups\\nightly\\"; // czr-java-001
+    // The old Windows backup folder is now a blob name prefix in the same container.
+    private static final String BACKUP_PATH = "ResortBackups/nightly/"; // czr-java-001
 
-    // VIOLATION [Software Portability / High]: Fixed server port hardcoded in application logic.
-    // Container orchestration (ECS / EKS) dynamically assigns ports. Hardcoded ports prevent
-    // dynamic port binding required for modern container deployment and service discovery.
-    private static final int SERVER_PORT = 8080; // czr-port-001
+    // Port the application listens on: server.port=${PORT:8080} in application.properties.
+    @Value("${server.port:8080}")
+    private int serverPort; // czr-port-001
+
+    // Blob Storage account endpoint and container, set through AZURE_STORAGE_ENDPOINT and
+    // AZURE_STORAGE_CONTAINER (azure.storage.endpoint / azure.storage.container).
+    @Value("${azure.storage.endpoint:}")
+    private String storageEndpoint;
+
+    @Value("${azure.storage.container:}")
+    private String storageContainer;
+
+    // Built lazily on first use, inside the old try of generateMonthlyReport.
+    private BlobContainerClient containerClient;
+
+    private synchronized BlobContainerClient getContainerClient() throws IOException {
+        if (containerClient == null) {
+            if (storageEndpoint == null || storageEndpoint.trim().isEmpty()) {
+                throw new IOException("AZURE_STORAGE_ENDPOINT is not set");
+            }
+            if (storageContainer == null || storageContainer.trim().isEmpty()) {
+                throw new IOException("AZURE_STORAGE_CONTAINER is not set");
+            }
+            containerClient = new BlobServiceClientBuilder()
+                    .endpoint(storageEndpoint)
+                    .credential(new DefaultAzureCredentialBuilder().build())
+                    .buildClient()
+                    .getBlobContainerClient(storageContainer);
+        }
+        return containerClient;
+    }
 
     public Map<String, Object> generateMonthlyReport(String month, String year) {
         String fileName = "resort_report_" + month + "_" + year + ".csv";
-        String fullPath = REPORT_BASE_PATH + fileName; // czr-java-001
+        String fullPath = REPORT_BASE_PATH + fileName; // blob name
 
         Map<String, Object> result = new HashMap<>();
 
         try {
-            File reportDir = new File(REPORT_BASE_PATH); // czr-java-001
-            if (!reportDir.exists()) {
-                reportDir.mkdirs();
-            }
+            StringBuilder content = new StringBuilder();
+            content.append("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
+            content.append("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
+            content.append("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
+            byte[] data = content.toString().getBytes(StandardCharsets.UTF_8);
 
-            FileWriter writer = new FileWriter(fullPath);
-            writer.write("BookingID,GuestName,RoomType,CheckIn,CheckOut,Amount\n");
-            writer.write("BK-001,John Smith,SUITE,2024-03-01,2024-03-05,1750.00\n");
-            writer.write("BK-002,Jane Doe,DELUXE,2024-03-03,2024-03-07,960.00\n");
-            writer.close();
+            getContainerClient()
+                    .getBlobClient(fullPath)
+                    .upload(new ByteArrayInputStream(data), data.length, true);
 
             result.put("status", "generated");
             result.put("path", fullPath);
-            result.put("serverPort", SERVER_PORT); // czr-port-001
+            result.put("serverPort", serverPort); // czr-port-001
 
-        } catch (IOException e) {
+        } catch (IOException | AzureException e) {
             result.put("status", "error");
             result.put("message", e.getMessage());
         }
@@ -67,11 +97,12 @@ public class ReportService {
     }
 
     public Map<String, Object> getSystemInfo() { // doc-missing-001
-        String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date());
+        String timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                .withZone(ZoneOffset.UTC).format(Instant.now());
         Map<String, Object> info = new HashMap<>();
         info.put("reportPath", REPORT_BASE_PATH);  // czr-java-001
         info.put("backupPath", BACKUP_PATH);        // czr-java-001
-        info.put("serverPort", SERVER_PORT);        // czr-port-001
+        info.put("serverPort", serverPort);         // czr-port-001
         info.put("generatedAt", timestamp);
         return info;
     }

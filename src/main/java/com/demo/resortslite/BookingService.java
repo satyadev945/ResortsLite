@@ -1,5 +1,9 @@
 package com.demo.resortslite;
 
+import com.azure.core.exception.AzureException;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.security.keyvault.secrets.SecretClient;
+import com.azure.security.keyvault.secrets.SecretClientBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -15,12 +19,38 @@ public class BookingService {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    // VIOLATION [Security Health / Critical]: Hardcoded database credentials in source code.
-    // If this repo is pushed to GitHub (even private), credentials are permanently exposed
-    // in git history. AWS Secrets Manager or Parameter Store must be used instead.
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
-    private static final String DB_USER = "admin";                         // sec-cred-001
-    private static final String DB_PASS = "Resort$Pass#2019!";             // sec-cred-001
+
+    // Database credentials are no longer in the source: the user name is read from DB_USER and
+    // the password from Azure Key Vault (KEY_VAULT_URL, secret named by DB_PASSWORD_SECRET),
+    // through the lazily built client below.
+    private SecretClient secretClient;
+
+    private String dbUser() {
+        return System.getenv("DB_USER");
+    }
+
+    private synchronized String dbPassword() {
+        try {
+            if (secretClient == null) {
+                String vaultUrl = System.getenv("KEY_VAULT_URL");
+                if (vaultUrl == null || vaultUrl.trim().isEmpty()) {
+                    return null;
+                }
+                secretClient = new SecretClientBuilder()
+                        .vaultUrl(vaultUrl)
+                        .credential(new DefaultAzureCredentialBuilder().build())
+                        .buildClient();
+            }
+            String secretName = System.getenv("DB_PASSWORD_SECRET");
+            if (secretName == null || secretName.trim().isEmpty()) {
+                return null;
+            }
+            return secretClient.getSecret(secretName).getValue();
+        } catch (AzureException e) {
+            return null;
+        }
+    }
 
     // VIOLATION cr-java-0021 [Cloud Compatibility / Mandatory]: Hardcoded infrastructure
     // hostname. Cloud IP addresses and service endpoints change on restart, redeployment,
