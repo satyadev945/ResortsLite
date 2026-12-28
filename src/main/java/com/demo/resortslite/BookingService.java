@@ -21,6 +21,16 @@ public class BookingService {
 
     private static final String DB_HOST = "db-prod.resorts-internal.com"; // cr-java-0021
 
+    // PostgreSQL temporary table (replaces SQL Server #tmp_bookings); dropped at transaction end.
+    private static final String TEMP_BOOKINGS_SQL =
+            "CREATE TEMPORARY TABLE tmp_bookings (id uuid, guest varchar(100), payload bytea) ON COMMIT DROP";
+
+    // PostgreSQL uuid column type (replaces UNIQUEIDENTIFIER); bind with setObject(idx, java.util.UUID).
+    private static final String UUID_COLUMN_TYPE = "uuid";
+
+    // JDBC type for bytea parameters (replaces Types.VARBINARY); PostgreSQL has no Types.BYTEA.
+    private static final int BYTEA_JDBC_TYPE = java.sql.Types.BINARY;
+
     // Database credentials are no longer in the source: the user name is read from DB_USER and
     // the password from Azure Key Vault (KEY_VAULT_URL, secret named by DB_PASSWORD_SECRET),
     // through the lazily built client below.
@@ -131,6 +141,14 @@ public class BookingService {
 
     public String generateReport(String month) {
         return "Report generation triggered for: " + month + " via " + PAYMENT_API;
+    }
+
+    // PostgreSQL uuid round-trip: bind java.util.UUID with setObject and read it back with getObject.
+    public UUID findBookingUuid(UUID id) {
+        return jdbcTemplate.query(
+                "SELECT id FROM bookings WHERE id = CAST(? AS " + UUID_COLUMN_TYPE + ")",
+                ps -> ps.setObject(1, id),
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null);
     }
 
     private String md5Hash(String input) { // sec-weak-hash-001

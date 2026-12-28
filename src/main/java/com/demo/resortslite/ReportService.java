@@ -38,6 +38,10 @@ public class ReportService {
     @Value("${azure.storage.container:}")
     private String storageContainer;
 
+    // Report payloads are stored as PostgreSQL BYTEA (replaces SQL Server IMAGE); access them
+    // with standard JDBC getBytes()/setBytes().
+    private static final String REPORT_PAYLOAD_COLUMN_TYPE = "BYTEA";
+
     // Built lazily on first use, inside the old try of generateMonthlyReport.
     private BlobContainerClient containerClient;
 
