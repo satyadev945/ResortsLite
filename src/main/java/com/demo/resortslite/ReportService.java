@@ -15,6 +15,7 @@ public class ReportService {
 
     // VIOLATION czr-java-001 [Software Portability / Mandatory]: Hardcoded absolute path.
     // /var/legacy/reports does not exist in a Docker container image. Breaks containerisation.
+    // Binary report content uses PostgreSQL BYTEA via getBytes()/setBytes() (no IMAGE type).
     // Must use volume mounts, cloud object storage (S3 / Azure Blob), or environment variable.
     private static final String REPORT_BASE_PATH = System.getenv().getOrDefault("REPORT_PATH", "/app/reports"); // czr-java-001
 
