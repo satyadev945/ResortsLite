@@ -1,0 +1,26 @@
+services:
+  m-mono-jv-mqs-2:
+    image: m-mono-jv-mqs-2:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-prod}"
+      JAVA_OPTS: "${JAVA_OPTS:--Xmx512m -Xms256m -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0}"
+      SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:?set SPRING_DATASOURCE_URL}"
+      SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:?set SPRING_DATASOURCE_USERNAME}"
+      DB_PASSWORD: "${DB_PASSWORD:?set DB_PASSWORD}"
+      REPORT_PATH: /app/reports
+      BACKUP_PATH: /app/backups
+    volumes:
+      - reports-data:/app/reports
+      - backups-data:/app/backups
+      - logs-data:/app/logs
+    restart: unless-stopped
+
+volumes:
+  reports-data:
+  backups-data:
+  logs-data:

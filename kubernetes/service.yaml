@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: m-mono-jv-mqs-2-service
+  namespace: m-mono-jv-mqs-2
+  labels:
+    app: m-mono-jv-mqs-2
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: m-mono-jv-mqs-2
