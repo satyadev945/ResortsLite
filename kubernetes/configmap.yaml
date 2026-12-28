@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: m-mono-jv-mqs-config
+  namespace: m-mono-jv-mqs
+  labels:
+    app: m-mono-jv-mqs
+data:
+  REPORT_PATH: "/app/reports"
+  BACKUP_PATH: "/app/backups"
