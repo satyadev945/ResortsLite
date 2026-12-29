@@ -1,0 +1,36 @@
+services:
+  resortslite:
+    image: resortslite:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      APP_PORT: "8080"
+      SPRING_PROFILES_ACTIVE: "prod"
+      REPORT_BASE_PATH: "/app/reports/"
+      BACKUP_PATH: "/app/backups/"
+      # SQL Server (external, reached through the environment)
+      DB_HOST: ${DB_HOST:?set DB_HOST}
+      DB_PORT: ${DB_PORT:-1433}
+      DB_NAME: ${DB_NAME:-ResortsDB}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      # Redis (external): sessions and booking cache
+      REDIS_HOST: ${REDIS_HOST:?set REDIS_HOST}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      REDIS_SSL: ${REDIS_SSL:-false}
+      # Internal service endpoints
+      PAYMENT_API_URL: ${PAYMENT_API_URL:-http://payment-svc:9090/payments/charge}
+      PAYMENT_ENDPOINT: ${PAYMENT_ENDPOINT:-http://payment-svc.internal:9090/charge}
+      INVENTORY_ENDPOINT: ${INVENTORY_ENDPOINT:-http://inventory-svc.internal:8081/rooms}
+      NOTIFICATION_ENDPOINT: ${NOTIFICATION_ENDPOINT:-http://notify.internal:7070/send}
+    volumes:
+      - resortslite-reports:/app/reports
+      - resortslite-backups:/app/backups
+
+volumes:
+  resortslite-reports:
+  resortslite-backups:
